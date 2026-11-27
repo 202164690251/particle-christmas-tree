@@ -1,5 +1,9 @@
 ﻿# 指尖圣诞树 · 3D 粒子手势贺卡
 
+> 🌐 **在线体验**：<https://202164690251.github.io/particle-christmas-tree/>
+> 📦 **源码仓库**：<https://github.com/202164690251/particle-christmas-tree>
+> （GitHub Pages 自动部署，手机上打开也能用摄像头手势）
+
 复刻 B 站爆火的「Gemini 3 手势圣诞树」：**3D 粒子圣诞树 + 摄像头手势操控 + 自定义照片**，
 并按参考视频调整了外观（纯黑星空、五角星/爱心树顶、螺旋缎带、地面光环、泛光与烟花）。
 
