@@ -1,0 +1,16 @@
+# 依赖与产物
+node_modules/
+*.zip
+.DS_Store
+Thumbs.db
+
+# 个人信息 / 本地测试照片（不要上传）
+/1.jpg
+/2.jpg
+/3.jpg
+/photos-test/
+
+# 编辑器
+.vscode/
+.idea/
+*.log

@@ -1,0 +1,145 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>指尖圣诞树 · 3D 粒子手势贺卡</title>
+<link rel="stylesheet" href="./styles.css" />
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/",
+    "@mediapipe/tasks-vision": "./vendor/mediapipe/vision_bundle.mjs"
+  }
+}
+</script>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <div id="brand">
+    <span class="bdot"></span>
+    <span class="bname">指尖圣诞树</span>
+    <em>3D PARTICLES · GESTURE</em>
+  </div>
+
+  <div id="code-hud"></div>
+
+  <div id="greeting">
+    <div class="script" id="greet-main">Merry Christmas</div>
+    <div class="sub" id="greet-sub">愿你的每个愿望，都被这一树星光照亮</div>
+    <div class="form-line" id="form-line">THE CHRISTMAS TREE · 让美好，慢慢聚拢</div>
+  </div>
+
+  <button id="explode"><span>EXPLODE MAGIC</span></button>
+
+  <div id="hud" class="hidden">
+    <div class="hud-grip" title="按住拖动小窗">⠿</div>
+    <div class="hud-frame">
+      <video id="cam" playsinline muted></video>
+      <canvas id="hand-canvas" width="320" height="240"></canvas>
+    </div>
+    <div class="hud-row">
+      <span id="gesture-icon">🖐</span>
+      <span id="gesture-label">等待手势…</span>
+    </div>
+    <div class="hud-metrics" id="hud-metrics">捏合 — · 三指 —</div>
+    <div class="hud-bars">
+      <div class="bar" title="张开手掌 = 星屑绽放"><i id="bar-open"></i><small>张开</small></div>
+      <div class="bar" title="👌 拇指食指相扣 + 三指展开 → 按住看照片"><i id="bar-pinch"></i><small>OK</small></div>
+      <div class="bar" title="握拳 = 收拢聚光"><i id="bar-fist"></i><small>握拳</small></div>
+    </div>
+  </div>
+
+  <div id="panel" class="open">
+    <div class="panel-head">
+      <div class="ph-title">🎄 装饰你的圣诞树</div>
+      <button id="btn-collapse" title="收起 / 展开">—</button>
+    </div>
+    <div class="panel-body">
+      <div class="sec">
+        <div class="sec-label">外观风格</div>
+        <div class="presets" id="presets"></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-label">自定义照片 <span class="hint" id="photo-count">0/9</span></div>
+        <div class="row">
+          <button class="btn primary" id="btn-photo">＋ 上传照片</button>
+          <button class="btn" id="btn-demo">示例</button>
+          <input type="file" id="file" accept="image/*" multiple hidden />
+        </div>
+        <div class="row seg" id="photo-mode">
+          <button data-mode="orbs">圆形挂饰</button>
+          <button data-mode="frames" class="on">相框</button>
+          <button data-mode="mosaic">照片粒子</button>
+          <button data-mode="both">混合</button>
+        </div>
+        <div class="photo-tray" id="photo-tray"></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-label">粒子形态 <span class="hint" id="form-hint">☝️✌️🤟🖐✊ 切换</span></div>
+        <div class="presets" id="form-mode">
+          <button class="preset on" data-form="0"><span class="pe">🎄</span><span class="pn">圣诞树</span></button>
+          <button class="preset" data-form="1"><span class="pe">✨</span><span class="pn">星光云</span></button>
+          <button class="preset" data-form="2"><span class="pe">❁</span><span class="pn">花环</span></button>
+          <button class="preset" data-form="3"><span class="pe">♥</span><span class="pn">爱心</span></button>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-label">外观参数</div>
+        <label class="slider"><span>粒子数量</span><input id="s-density" type="range" min="8000" max="120000" step="2000"><b id="v-density">48000</b></label>
+        <label class="slider"><span>缎带圈数</span><input id="s-turns" type="range" min="1" max="6" step="0.1"><b id="v-turns">2.6</b></label>
+        <label class="slider"><span>粒子大小</span><input id="s-size" type="range" min="0.4" max="2.4" step="0.05"><b id="v-size">1.00</b></label>
+        <label class="slider"><span>泛光强度</span><input id="s-bloom" type="range" min="0" max="2.2" step="0.05"><b id="v-bloom">0.95</b></label>
+        <label class="slider"><span>色相偏移</span><input id="s-hue" type="range" min="-0.5" max="0.5" step="0.01"><b id="v-hue">0.00</b></label>
+        <label class="slider"><span>空气尘埃</span><input id="s-snow" type="range" min="0" max="1" step="0.02"><b id="v-snow">0.60</b></label>
+        <label class="slider"><span>自转速度</span><input id="s-spin" type="range" min="0" max="1" step="0.02"><b id="v-spin">0.25</b></label>
+        <label class="slider"><span>旋转灵敏度</span><input id="s-sens" type="range" min="0.2" max="4" step="0.1"><b id="v-sens">1.2</b></label>
+        <label class="slider"><span>过渡速度</span><input id="s-morph" type="range" min="0.4" max="2.5" step="0.05"><b id="v-morph">1.00</b></label>
+      </div>
+
+      <div class="sec">
+        <div class="sec-label">手势 & 出片</div>
+        <div class="row">
+          <button class="btn wide" id="btn-hand">✋ 开启手势操控</button>
+        </div>
+        <div class="row">
+          <button class="btn wide" id="btn-write">✍️ 手写祝福语</button>
+        </div>
+        <div class="row">
+          <button class="btn wide" id="btn-write-gesture">☝️ 单指写字手势：关</button>
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-shot">📷 保存</button>
+          <button class="btn" id="btn-full">⛶ 全屏</button>
+          <button class="btn" id="btn-hide">隐藏</button>
+        </div>
+        <label class="text-in"><span>祝福语</span><input id="greet-input" type="text" maxlength="28" placeholder="Merry Christmas" /></label>
+        <label class="text-in"><span>副标题</span><input id="sub-input" type="text" maxlength="32" placeholder="愿你的每个愿望，都被这一树星光照亮" /></label>
+      </div>
+    </div>
+  </div>
+
+  <div id="hint">
+    <span><kbd>拖拽</kbd> 旋转</span>
+    <span><kbd>滚轮</kbd> 缩放</span>
+    <span><kbd>空格</kbd> 绽放</span>
+    <span><kbd>1-6</kbd> 模拟手势</span>
+    <span><kbd>H</kbd> 隐藏界面</span>
+  </div>
+
+  <div id="loader">
+    <div class="tree-loading"><span></span><span></span><span></span><span></span><span></span></div>
+    <div class="lt">正在点亮你的圣诞树…</div>
+    <div class="ls" id="load-status">加载 3D 引擎</div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

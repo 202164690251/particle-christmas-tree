@@ -1,0 +1,11 @@
+﻿{
+  "name": "christmastree-particle-gesture",
+  "version": "1.0.0",
+  "private": true,
+  "description": "3D 粒子圣诞树 + 手势操控 + 自定义照片（原生 three.js，无需构建）",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs 8123"
+  },
+  "notes": "依赖已本地化在 vendor/ 与 assets/，无需 npm install；three r169 / @mediapipe/tasks-vision 0.10.14"
+}
