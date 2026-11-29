@@ -36,6 +36,9 @@ const state = {
   sens: 1.2,          // 旋转灵敏度（手轻轻一动 → 转多快）
   morphK: 1.0,        // 形态过渡速度（1 = 默认）
   writingGesture: false,  // 单指写字手势（默认关闭，防误触）
+  showCam: true,          // 摄像头小窗是否显示（独立于 H）
+  introEnabled: true,     // 开场生成动画
+  reveal: 1,              // 当前生成进度 0..1
   photoMode: 'frames',
   greeting: 'Merry Christmas',
   exposure: 0.95,
@@ -343,6 +346,22 @@ canvas.addEventListener('touchmove', (e) => {
 }, { passive: true });
 canvas.addEventListener('touchend', () => { pinchDist = 0; });
 
+// ---------- 开场生成动画 ----------
+const intro = { active: false, t: 0, dur: 2.6 };
+let booted = false;
+
+function playIntro(dur = 2.6) {
+  if (!state.introEnabled) { intro.active = false; state.reveal = 1; applyReveal(1); return; }
+  intro.active = true;
+  intro.t = 0;
+  intro.dur = dur;
+}
+
+function applyReveal(v) {
+  state.reveal = v;
+  tree.setReveal(v);
+}
+
 // ---------- 粒子形态 ----------
 function setFormation(index, byGesture = false) {
   const i = Math.max(0, Math.min(3, index | 0));
@@ -357,6 +376,7 @@ function setFormation(index, byGesture = false) {
 // ---------- 主题切换 ----------
 function applyTheme(id) {
   state.themeId = id;
+  const replay = booted;
   theme = THEMES[id];
   tree.setTheme(theme);
   ground.setTheme(theme);
@@ -364,6 +384,7 @@ function applyTheme(id) {
   photos.setTheme(theme);
   bloomPass.strength = 0.45 * theme.bloom;
   bloomPass.threshold = 0.78;
+  if (replay) playIntro(1.9);
   gradePass.uniforms.uExposure.value = theme.exposure;
   state.bloom = bloomPass.strength;
 }
@@ -383,6 +404,18 @@ const ui = setupUI({
   onSens: (v) => { state.sens = v; gestures.setRotationSensitivity(v); },
   onMorphK: (v) => { state.morphK = v; tree.setMorphSpeedK(v); },
   onFormation: (i) => setFormation(i),
+  onCamToggle: () => {
+    state.showCam = !state.showCam;
+    ui.setCamVisible(state.showCam);
+    toast(state.showCam ? '摄像头小窗：显示' : '摄像头小窗：隐藏（按 C 也可切换）', 1600);
+  },
+  onIntroToggle: () => {
+    state.introEnabled = !state.introEnabled;
+    ui.setIntroLabel(state.introEnabled);
+    if (state.introEnabled) playIntro(2.2);
+    else { intro.active = false; applyReveal(1); }
+    toast(state.introEnabled ? '开场动画：开' : '开场动画：关', 1500);
+  },
   onWritingGesture: (on) => {
     state.writingGesture = on;
     gestures.allowWritingPose = on;
@@ -462,6 +495,8 @@ tree.setMorphSpeedK(state.morphK);
 initHudDrag();
 
 ui.syncFromState();
+ui.setCamVisible(state.showCam);
+ui.setIntroLabel(state.introEnabled);
 photos.onChange = (n) => { ui.setPhotoCount(n); ui.refreshTray(); };
 ui.setPhotoCount(photos.used);
 ui.refreshTray();
@@ -531,6 +566,9 @@ function initHudDrag() {
       const [l, t] = clamp(saved.left, saved.top);
       place(l, t);
     }
+    if (saved && typeof saved.width === 'number') {
+      hud.style.width = Math.max(140, Math.min(520, saved.width)) + 'px';
+    }
   } catch (e) { /* ignore */ }
 
   let drag = null;
@@ -562,6 +600,36 @@ function initHudDrag() {
   hud.addEventListener('pointercancel', endDrag);
   hud.addEventListener('lostpointercapture', endDrag);
 
+  // ---- 拖右下角改变大小 ----
+  const grip = hud.querySelector('.hud-resize');
+  let resizing = null;
+  if (grip) {
+    grip.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      resizing = { startX: e.clientX, startW: hud.offsetWidth };
+      hud.classList.add('resizing');
+      try { grip.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    });
+    grip.addEventListener('pointermove', (e) => {
+      if (!resizing) return;
+      const w = Math.max(140, Math.min(520, resizing.startW + (e.clientX - resizing.startX)));
+      hud.style.width = Math.round(w) + 'px';
+    });
+    const endResize = () => {
+      if (!resizing) return;
+      resizing = null;
+      hud.classList.remove('resizing');
+      try {
+        const cur = JSON.parse(localStorage.getItem(KEY) || '{}');
+        cur.width = hud.offsetWidth;
+        localStorage.setItem(KEY, JSON.stringify(cur));
+      } catch (err) { /* ignore */ }
+    };
+    grip.addEventListener('pointerup', endResize);
+    grip.addEventListener('pointercancel', endResize);
+  }
+
   // 窗口尺寸变化时把小窗拉回可视区域
   window.addEventListener('resize', () => {
     if (!hud.style.left) return;
@@ -576,6 +644,7 @@ function initHudDrag() {
     hud.style.top = '';
     hud.style.bottom = '';
     hud.style.right = '';
+    hud.style.width = '';
     try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
     toast('摄像头小窗已回到默认位置', 1500);
   });
@@ -585,6 +654,11 @@ function initHudDrag() {
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('hide-ui');
+  if (e.key === 'c' || e.key === 'C') {
+    state.showCam = !state.showCam;
+    ui.setCamVisible(state.showCam);
+    toast(state.showCam ? '摄像头小窗：显示' : '摄像头小窗：隐藏', 1400);
+  }
   if (e.key === ' ') { e.preventDefault(); explode(1.0); }
   if (e.key === '1') setMockGesture('one');
   if (e.key === '2') setMockGesture('two');
@@ -681,6 +755,21 @@ function animate() {
   orbit.dragPhi = damp(orbit.dragPhi, orbit.dragPhi * 0.995, 2, dt);
   applyCamera();
 
+  // 开场生成进度
+  let reveal = 1;
+  if (intro.active) {
+    intro.t += dt;
+    const k = Math.min(1, intro.t / intro.dur);
+    reveal = 1 - Math.pow(1 - k, 3);            // easeOutCubic
+    if (k >= 1) intro.active = false;
+    applyReveal(reveal);
+    // 开场时镜头轻轻推近
+    if (!gestureZoom) orbit.radius = DEFAULT_RADIUS * (1 + 0.16 * (1 - reveal));
+  } else if (state.reveal < 1) {
+    applyReveal(1);
+    reveal = 1;
+  }
+
   // 爆发 + 手势叠加
   const boom = explode.update(dt);
   const expand = Math.max(boom, state.forceExpand);
@@ -692,10 +781,10 @@ function animate() {
     spinSpeed: state.spin,
     brightness: state.treeBright + expand * 0.1,
   });
-  photos.update(dt, { expand, morph: tree.morph });
-  ground.update(dt, { expand });
+  photos.update(dt, { expand, morph: tree.morph, reveal });
+  ground.update(dt, { expand, reveal });
   sky.update(dt);
-  dust.update(dt, { expand, wind: g.wind });
+  dust.update(dt, { expand, wind: g.wind, reveal });
   fireworks.update(dt);
   updateViewer(dt);
 
@@ -731,6 +820,8 @@ function boot() {
       loader.classList.add('done');
       document.getElementById('greeting').classList.remove('hidden');
       ui.reveal();
+      booted = true;
+      playIntro(2.8);
     }, 420);
   });
 }
@@ -746,6 +837,8 @@ if (document.fonts && document.fonts.ready) {
 window.__app = {
   state, tree, photos, scene, camera, renderer, applyTheme, explode,
   bloomPass, gradePass, orbit, ground, dust, setMockGesture, gestures, handTracker, openPhotoViewer, setFormation,
+  playIntro: (d) => playIntro(d),
+  stateIntro: intro,
   setMockTwo: (pair) => { state.mockTwo = pair; state.mockGesture = pair && pair.length ? 'two-hands' : null; ui.setHandOn(!!pair); },
   setGreeting: (t) => ui.setGreeting(t),
 };

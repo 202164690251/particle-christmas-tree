@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mulberry32, TAU } from './utils.js';
 
 const STAR_VERT = /* glsl */ `
-  uniform float uTime, uPixelRatio, uSize, uScale;
+  uniform float uTime, uPixelRatio, uSize, uScale, uReveal;
   attribute float aSize, aPhase;
   attribute vec3 aColor;
   varying vec3 vColor;
@@ -13,7 +13,7 @@ const STAR_VERT = /* glsl */ `
     float tw = 0.55 + 0.45 * sin(uTime * (0.6 + aPhase * 2.4) + aPhase * 12.0);
     gl_PointSize = clamp(aSize * uSize * uPixelRatio * (uScale / max(-mv.z, 1.0)), 0.6, 9.0);
     vColor = aColor;
-    vA = 0.25 + 0.75 * tw;
+    vA = (0.25 + 0.75 * tw) * uReveal;
   }
 `;
 
@@ -75,6 +75,7 @@ export class Sky {
       uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
       uSize: { value: 1.0 },
       uScale: { value: 55.0 },
+      uReveal: { value: 1 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -142,6 +143,7 @@ export class Dust {
       uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
       uSize: { value: 1.0 },
       uScale: { value: 34.0 },
+      uReveal: { value: 1 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -158,7 +160,7 @@ export class Dust {
     this.amount = 0.6;
   }
 
-  update(dt, { expand = 0, wind = 0 } = {}) {
+  update(dt, { expand = 0, wind = 0, reveal = 1 } = {}) {
     this.time += dt;
     this.uniforms.uTime.value = this.time;
     const pos = this.points.geometry.getAttribute('position');
@@ -172,5 +174,6 @@ export class Dust {
     }
     pos.needsUpdate = true;
     this.points.material.uniforms.uSize.value = 0.75 + this.amount * 0.5 + expand * 0.6;
+    this.points.material.uniforms.uReveal.value = 0.15 + 0.85 * reveal;
   }
 }

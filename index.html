@@ -29,13 +29,13 @@
   <div id="greeting">
     <div class="script" id="greet-main">Merry Christmas</div>
     <div class="sub" id="greet-sub">愿你的每个愿望，都被这一树星光照亮</div>
-    <div class="form-line" id="form-line">THE CHRISTMAS TREE · 让美好，慢慢聚拢</div>
   </div>
 
   <button id="explode"><span>EXPLODE MAGIC</span></button>
 
   <div id="hud" class="hidden">
     <div class="hud-grip" title="按住拖动小窗">⠿</div>
+    <div class="hud-resize" title="拖动改变大小">◢</div>
     <div class="hud-frame">
       <video id="cam" playsinline muted></video>
       <canvas id="hand-canvas" width="320" height="240"></canvas>
@@ -109,6 +109,10 @@
         </div>
         <div class="row">
           <button class="btn wide" id="btn-write">✍️ 手写祝福语</button>
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-cam">📷 摄像头小窗：显示</button>
+          <button class="btn" id="btn-intro">✨ 开场动画：开</button>
         </div>
         <div class="row">
           <button class="btn wide" id="btn-write-gesture">☝️ 单指写字手势：关</button>

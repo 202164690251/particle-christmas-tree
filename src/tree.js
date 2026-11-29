@@ -13,7 +13,7 @@ export function radiusAt(u) {
 }
 
 const PARTICLE_VERT = /* glsl */ `
-  uniform float uTime, uPixelRatio, uSize, uExpand, uSuck, uBright, uHeight, uFlow, uHue, uMorph, uMorphStagger;
+  uniform float uTime, uPixelRatio, uSize, uExpand, uSuck, uBright, uHeight, uFlow, uHue, uMorph, uMorphStagger, uReveal;
   attribute vec3 aColor, aCloud, aWreath, aHeart;
   attribute float aSize, aPhase, aKind, aRand;
   varying vec3 vColor;
@@ -99,7 +99,14 @@ const PARTICLE_VERT = /* glsl */ `
     if (abs(uHue) > 0.0001) tinted = clamp(hueRotate(aColor, uHue), 0.0, 4.0);
     vColor = tinted * uBright * (0.42 + 0.62 * tw) * (1.0 + uExpand * 0.4 + uSuck * 0.5);
     float baseFade = mix(0.25, 1.0, smoothstep(0.0, 0.45, p.y));
-    vAlpha = (0.45 + 0.4 * tw) * depthFade * baseFade;
+
+    // ---------- 开场：粒子自下而上逐层浮现 ----------
+    float rh = clamp(p.y / uHeight, 0.0, 1.0);
+    float rv = 1.0 - smoothstep(uReveal - 0.05, uReveal + 0.02, rh);       // 低于前沿 → 1
+    float band = smoothstep(uReveal - 0.17, uReveal, rh) * step(rh, uReveal + 0.03);  // 前沿亮带
+    vAlpha = (0.45 + 0.4 * tw) * depthFade * baseFade * rv;
+    vColor *= (1.0 + 2.6 * band);
+    gl_PointSize *= (1.0 + 0.9 * band) * (0.55 + 0.45 * rv);
     vKind = aKind;
   }
 `;
@@ -139,10 +146,13 @@ const RIBBON_VERT = /* glsl */ `
 
 const RIBBON_FRAG = /* glsl */ `
   uniform vec3 uColor;
-  uniform float uTime, uOpacity, uBright, uSpeed;
+  uniform float uTime, uOpacity, uBright, uSpeed, uReveal;
   varying vec2 vUv;
 
   void main() {
+    if (vUv.x > uReveal + 0.012) discard;          // 跟着树的生成进度长出来
+    float front = smoothstep(uReveal - 0.06, uReveal, vUv.x);
+
     // 横向柔化 + 两侧高光边，像一条发着光的绸带
     float edge = smoothstep(0.0, 0.26, vUv.y) * smoothstep(1.0, 0.74, vUv.y);
     float edgeLine = pow(smoothstep(0.02, 0.14, vUv.y) * (1.0 - smoothstep(0.86, 0.98, vUv.y)), 3.0);
@@ -154,7 +164,8 @@ const RIBBON_FRAG = /* glsl */ `
     float folds = 0.90 + 0.10 * sin(vUv.y * 13.0 + sin(vUv.x * 12.0) * 2.0);
 
     vec3 col = uColor * uBright * (0.14 + 2.2 * pulse + 0.7 * edgeLine) * stripes * folds;
-    float a = uOpacity * edge * (0.40 + 1.35 * pulse + 0.5 * edgeLine);
+    col += uColor * front * 2.2;
+    float a = uOpacity * edge * (0.40 + 1.35 * pulse + 0.5 * edgeLine + front * 0.6);
     if (a < 0.004) discard;
     gl_FragColor = vec4(col, a);
   }
@@ -184,6 +195,7 @@ export class ChristmasTree {
       uHue: { value: 0 },
       uMorph: { value: 0 },
       uMorphStagger: { value: 0.30 },
+      uReveal: { value: 1 },
     };
 
     this.params = { density: 48000, ribbonTurns: 2.6, sizeScale: 1.0 };
@@ -301,6 +313,7 @@ export class ChristmasTree {
       uOpacity: { value: 0.15 },
       uBright: { value: 0.75 },
       uSpeed: { value: 0.045 },
+      uReveal: { value: 1 },
     };
     this.ribbonMat = new THREE.ShaderMaterial({
       uniforms: this.ribbonUniforms,
@@ -365,6 +378,14 @@ export class ChristmasTree {
 
   // 切换形态：0 树 / 1 星光云 / 2 花环 / 3 爱心
   setRibbonDim(v) { this.ribbonDim = v; }
+
+  // 开场生成进度 0..1
+  setReveal(v) {
+    const r = Math.max(0, Math.min(1.0001, v));
+    this.uniforms.uReveal.value = r;
+    this.ribbonUniforms.uReveal.value = r;
+    this._reveal = r;
+  }
 
   // 形态过渡速度倍率（0.5 = 慢放，1 = 默认，2 = 很快）
   setMorphSpeedK(k) {
@@ -571,6 +592,10 @@ export class ChristmasTree {
   update(dt, { expand = 0, suck = 0, spinSpeed = 0.2, brightness = 1 } = {}) {
     this.time += dt;
 
+    // 开场进度：树顶星星最后才"亮起来"
+    const rv = this._reveal === undefined ? 1 : this._reveal;
+    const starPop = Math.max(0, Math.min(1, (rv - 0.86) / 0.14));
+
     // 平滑跟随手势
     const k = 1 - Math.exp(-6 * dt);
     this.expand += (expand - this.expand) * k;
@@ -599,17 +624,18 @@ export class ChristmasTree {
     this.ribbonUniforms.uOpacity.value = (0.16 - this.expand * 0.07) * Math.max(0, 1 - this.morph * 1.6) * this.ribbonDim;
 
     this.topperMat.uniforms.uTime.value = this.time;
-    this.topperMat.uniforms.uBright.value = Math.max(0, 1 - this.morph * 2.0) * (this.theme.id === 'classic' ? 1.0 : 1.1);
+    this.topperMat.uniforms.uBright.value = Math.max(0, 1 - this.morph * 2.0) * (this.theme.id === 'classic' ? 1.0 : 1.1) * starPop;
     this.topperGroup.position.y = TREE.H + 0.85 + Math.sin(this.time * 1.2) * 0.035;
 
     // 树顶始终面向相机
     const cam = this._camera;
     if (cam) this.topperGroup.lookAt(cam.position);
-    this.glowSprite.material.opacity = (0.30 + 0.08 * Math.sin(this.time * 2.0) + this.expand * 0.16) * Math.max(0, 1 - this.morph * 2.0);
+    this.glowSprite.material.opacity = (0.30 + 0.08 * Math.sin(this.time * 2.0) + this.expand * 0.16) * Math.max(0, 1 - this.morph * 2.0) * starPop;
+    this.topperGroup.visible = starPop > 0.01;
     if (this.topperMesh) {
-      this.topperMesh.material.opacity = Math.max(0, 1 - this.morph * 2.0) * 0.88;
-      const base = this.theme.topper === 'heart' ? 0.86 : 0.8;
-      const s = base * (1 + Math.sin(this.time * 1.7) * 0.035 + this.expand * 0.35);
+      this.topperMesh.material.opacity = Math.max(0, 1 - this.morph * 2.0) * 0.88 * starPop;
+      const base = (this.theme.topper === 'heart' ? 0.86 : 0.8) * (0.35 + 0.65 * starPop);
+      const s = base * (1 + Math.sin(this.time * 1.7) * 0.035 + this.expand * 0.35 + (1 - starPop) * 0.5);
       this.topperMesh.scale.setScalar(s);
       this.topperMesh.material.color.set(this.theme.topperColor);
     }

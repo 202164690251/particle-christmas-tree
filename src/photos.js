@@ -10,7 +10,7 @@ const ATLAS_W = ATLAS * SLOT_W;
 const ATLAS_H = ATLAS * SLOT_H;
 
 const PHOTO_VERT = /* glsl */ `
-  uniform float uBillboard, uTime, uExpand, uMorph;
+  uniform float uBillboard, uTime, uExpand, uMorph, uReveal;
   attribute vec3 aPos, aNormal, aCloud, aWreath, aHeart;
   attribute vec2 aSize;
   attribute float aRot, aPhase, aBorder, aFade, aShape;
@@ -23,7 +23,9 @@ const PHOTO_VERT = /* glsl */ `
     vUv = position.xy + 0.5;
     vAtlas = aAtlas;
     vBorder = aBorder;
-    vFade = aFade;
+    // 跟随开场进度：照片卡按高度逐层出现
+    float rh = clamp(aPos.y / 6.4, 0.0, 1.0);
+    vFade = aFade * (1.0 - smoothstep(uReveal - 0.06, uReveal + 0.03, rh));
     vShape = aShape;
 
     // 与粒子同一套形态插值，照片跟着一起迁移
@@ -131,6 +133,7 @@ export class PhotoManager {
       uOpacity: { value: 1.0 },
       uExpand: { value: 0.0 },
       uMorph: { value: 0.0 },
+      uReveal: { value: 1 },
     };
 
     this.material = new THREE.ShaderMaterial({
@@ -533,11 +536,12 @@ export class PhotoManager {
     this.rebuild();
   }
 
-  update(dt, { expand = 0, morph = 0 } = {}) {
+  update(dt, { expand = 0, morph = 0, reveal = 1 } = {}) {
     this.time += dt;
     this.uniforms.uTime.value = this.time;
     this.uniforms.uExpand.value = expand;
     this.uniforms.uMorph.value = morph;
+    this.uniforms.uReveal.value = reveal;
     // 张开手掌时照片向外飞散一点（靠 billboard 值做出“飘开”感）
     this.uniforms.uBillboard.value = 0.85 + expand * 0.12;
     this.uniforms.uOpacity.value = 1.0 - expand * 0.15;

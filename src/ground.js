@@ -135,12 +135,12 @@ export class Ground {
     this.fiberUniforms.uColor.value.set(theme.accent);
   }
 
-  update(dt, { expand = 0 } = {}) {
+  update(dt, { expand = 0, reveal = 1 } = {}) {
     this.time += dt;
     this.ringUniforms.uTime.value = this.time;
     this.fiberUniforms.uTime.value = this.time;
-    this.ringUniforms.uIntensity.value = 1.0 + expand * 0.9;
-    this.fiberUniforms.uOpacity.value = 0.3 + expand * 0.45;
+    this.ringUniforms.uIntensity.value = (0.35 + 0.65 * reveal) * (1.0 + expand * 0.9);
+    this.fiberUniforms.uOpacity.value = (0.12 + 0.18 * reveal) + expand * 0.45;
     this.rings.scale.setScalar(1 + expand * 0.06);
   }
 }

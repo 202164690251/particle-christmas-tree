@@ -1,4 +1,4 @@
-﻿// UI 构建与绑定
+// UI 构建与绑定
 export function setupUI(cfg) {
   const { state } = cfg;
   const $ = (id) => document.getElementById(id);
@@ -72,6 +72,10 @@ export function setupUI(cfg) {
       cfg.onPhotoMode(b.dataset.mode);
     });
   });
+
+  // ---- 摄像头小窗 / 开场动画 ----
+  $('btn-cam').addEventListener('click', () => cfg.onCamToggle());
+  $('btn-intro').addEventListener('click', () => cfg.onIntroToggle());
 
   // ---- 手写祝福语 ----
   $('btn-write').addEventListener('click', () => cfg.onWriting());
@@ -166,7 +170,10 @@ export function setupUI(cfg) {
 
   const subInput = $('sub-input');
   subInput.addEventListener('input', () => {
-    $('greet-sub').textContent = subInput.value.trim() || '愿你的每个愿望，都被这一树星光照亮';
+    const v = subInput.value;              // 允许留空
+    const sub = $('greet-sub');
+    sub.textContent = v;
+    sub.style.display = v.trim() ? '' : 'none';
   });
 
   // ---- 面板收起 ----
@@ -194,11 +201,33 @@ export function setupUI(cfg) {
     $('bar-fist').style.width = Math.round(g.fist * 100) + '%';
     document.body.dataset.gesture = g.icon;
   }
+  let camTracking = false;
+  let camVisible = true;
+  function applyHudVisibility() {
+    const show = camTracking && camVisible;
+    hud.classList.toggle('hidden', !show);
+    document.body.classList.toggle('has-hud', show);
+    const btn = $('btn-cam');
+    if (btn) btn.textContent = '📷 摄像头小窗：' + (camVisible ? '显示' : '隐藏');
+  }
   function setHandOn(on) {
-    hud.classList.toggle('hidden', !on);
-    document.body.classList.toggle('has-hud', on);
+    camTracking = !!on;
+    applyHudVisibility();
     $('btn-hand').classList.toggle('on', on);
     $('btn-hand').textContent = on ? '✋ 关闭手势' : '✋ 开启手势操控';
+  }
+  function setCamVisible(v) {
+    camVisible = !!v;
+    applyHudVisibility();
+    return camVisible;
+  }
+  function camVisibleState() { return camVisible; }
+  function setIntroLabel(on) {
+    const b = $('btn-intro');
+    if (b) {
+      b.textContent = '✨ 开场动画：' + (on ? '开' : '关');
+      b.classList.toggle('on', !!on);
+    }
   }
 
   // ---- 代码风格 HUD ----
@@ -220,15 +249,13 @@ export function setupUI(cfg) {
     }
   }
 
-  function setFormation(index, info) {
+  function setFormation(index) {
     const box = $('form-mode');
     if (box) {
       box.querySelectorAll('[data-form]').forEach((x) => {
         x.classList.toggle('on', parseInt(x.dataset.form, 10) === index);
       });
     }
-    const line = $('form-line');
-    if (line && info) line.textContent = info.sub + ' · ' + info.caption;
   }
 
   function syncFromState() {
@@ -266,5 +293,5 @@ export function setupUI(cfg) {
     toastMsg._t = setTimeout(() => el.classList.remove('show'), 2000);
   }
 
-  return { tick, updateGestureHUD, setHandOn, syncFromState, setPhotoCount, setGreeting, reveal, toastMsg, setFormation, refreshTray };
+  return { tick, updateGestureHUD, setHandOn, setCamVisible, camVisibleState, setIntroLabel, syncFromState, setPhotoCount, setGreeting, reveal, toastMsg, setFormation, refreshTray };
 }

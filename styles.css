@@ -615,15 +615,7 @@ body.hide-ui #explode { transform: translateX(-50%) translateY(12px) !important;
 .cropper-foot .btn { padding: 11px; font-size: 12px; }
 .cropper-foot .btn.primary { flex: 1.6; }
 
-/* 底部形态文案 */
-.form-line {
-  margin-top: 10px;
-  font-size: 9.5px;
-  letter-spacing: 0.26em;
-  color: rgba(255, 255, 255, 0.3);
-  text-transform: uppercase;
-  white-space: nowrap;
-}
+
 
 /* 形态按钮两列 */
 #form-mode { grid-template-columns: repeat(2, 1fr); }
@@ -800,8 +792,19 @@ button.mini.primary { background: rgba(255,255,255,.16); border-color: rgba(255,
   pointer-events: none;
 }
 #hud:hover .hud-grip { opacity: 1; }
-/* 按 H 隐藏界面时，小窗也一起隐藏 */
-body.hide-ui #hud { opacity: 0 !important; pointer-events: none !important; }
+/* 摄像头小窗是独立开关，不再跟随 H 隐藏 */
+.hud-resize {
+  position: absolute; right: 3px; bottom: 3px;
+  width: 14px; height: 14px;
+  display: grid; place-items: center;
+  font-size: 10px; line-height: 1;
+  color: rgba(255, 255, 255, .35);
+  cursor: nwse-resize;
+  opacity: 0; transition: opacity .25s var(--ease);
+  touch-action: none;
+}
+#hud:hover .hud-resize { opacity: 1; }
+#hud.resizing .hud-resize { opacity: 1; color: #fff; }
 
 /* 摄像头小窗里的实时数值（调 OK 阈值用） */
 .hud-metrics {
