@@ -1,4 +1,4 @@
-﻿import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { clamp, damp, smoothstep } from './utils.js';
 
 // ---------------- OK 手势阈值（想更松/更严就改这里） ----------------
@@ -56,6 +56,8 @@ export class HandTracker {
     this.video = opts.video;
     this.canvas = opts.canvas;
     this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
+    // 摄像头预览美颜：on=开关，strength=0..1
+    this.beauty = { on: true, strength: 0.55 };
     this.onStatus = opts.onStatus || (() => {});
     this.running = false;
     this.ready = false;
@@ -152,6 +154,111 @@ export class HandTracker {
     return this.result;
   }
 
+  // ============ 摄像头预览 ============
+  // beauty: { on, strength } —— 原画质 + 磨皮/提亮/轻饱和度
+  _ensureBeauty() {
+    if (this._blurCanvas) return;
+    this._blurCanvas = document.createElement('canvas');
+    this._blurCanvas.width = 128;
+    this._blurCanvas.height = 96;
+    this._blurCtx = this._blurCanvas.getContext('2d');
+
+    this._maskCanvas = document.createElement('canvas');
+    this._maskCanvas.width = 80;
+    this._maskCanvas.height = 60;
+    this._maskCtx = this._maskCanvas.getContext('2d');
+
+    this._layerCanvas = document.createElement('canvas');
+    this._layerCanvas.width = this.canvas.width;
+    this._layerCanvas.height = this.canvas.height;
+    this._layerCtx = this._layerCanvas.getContext('2d');
+  }
+
+  // 肤色蒙版：低分辨率上按颜色规则算 alpha，再放大时自然被平滑
+  _skinMask(video) {
+    const mw = this._maskCanvas.width, mh = this._maskCanvas.height;
+    this._maskCtx.drawImage(video, 0, 0, mw, mh);
+    const img = this._maskCtx.getImageData(0, 0, mw, mh);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const rb = r - b;
+      const v = Math.max(r, g, b);
+      let a = 0;
+      if (rb > 10 && r > 55 && g > 28) {
+        a = Math.min(1, (rb - 10) / 42) * Math.min(1, (v - 55) / 55);
+      }
+      const val = Math.round(a * 255);
+      d[i] = val; d[i + 1] = val; d[i + 2] = val; d[i + 3] = 255;
+    }
+    this._maskCtx.putImageData(img, 0, 0);
+    return this._maskCanvas;
+  }
+
+  _drawPreview(ctx, w, h) {
+    const v = this.video;
+    if (!v || v.readyState < 2) return;
+    const b = this.beauty || { on: true, strength: 0.55 };
+    this._ensureBeauty();
+
+    const k = b.on ? Math.max(0, Math.min(1, b.strength)) : 0;
+
+    ctx.save();
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1);
+
+    if (k <= 0.001) {
+      // 原相机：不做任何处理，直接满不透明画出来
+      try { ctx.drawImage(v, 0, 0, w, h); } catch (e) { /* ignore */ }
+      ctx.restore();
+      return;
+    }
+
+    // 1) 底图：提亮 + 对比 + 饱和（轻度美颜）
+    const bright = 1 + 0.10 * k;
+    const contrast = 1 + 0.08 * k;
+    const sat = 1 + 0.14 * k;
+    ctx.filter = `brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(${sat.toFixed(3)})`;
+    try { ctx.drawImage(v, 0, 0, w, h); } catch (e) { /* ignore */ }
+    ctx.filter = 'none';
+
+    // 2) 磨皮层：模糊过的画面，只保留肤色区域，再叠回底图
+    const bw = this._blurCanvas.width, bh = this._blurCanvas.height;
+    this._blurCtx.filter = `blur(2.2px) brightness(${(1 + 0.12 * k).toFixed(3)}) saturate(0.96)`;
+    this._blurCtx.drawImage(v, 0, 0, bw, bh);
+    this._blurCtx.filter = 'none';
+
+    const lc = this._layerCtx;
+    lc.setTransform(1, 0, 0, 1, 0, 0);
+    lc.clearRect(0, 0, this._layerCanvas.width, this._layerCanvas.height);
+    lc.imageSmoothingEnabled = true;
+    lc.imageSmoothingQuality = 'high';
+    lc.drawImage(this._blurCanvas, 0, 0, this._layerCanvas.width, this._layerCanvas.height);
+
+    // 用肤色蒙版裁掉背景（放大时自动羽化）
+    lc.globalCompositeOperation = 'destination-in';
+    lc.filter = 'blur(3px)';
+    lc.drawImage(this._skinMask(v), 0, 0, this._layerCanvas.width, this._layerCanvas.height);
+    lc.filter = 'none';
+    lc.globalCompositeOperation = 'source-over';
+
+    ctx.globalAlpha = 0.35 + 0.5 * k;      // 磨皮强度
+    ctx.drawImage(this._layerCanvas, 0, 0, w, h);
+    ctx.globalAlpha = 1;
+
+    // 3) 柔光：高光泛一点，皮肤更透
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.10 * k;
+    this._blurCtx.filter = 'blur(6px) brightness(1.25)';
+    this._blurCtx.drawImage(v, 0, 0, bw, bh);
+    this._blurCtx.filter = 'none';
+    ctx.drawImage(this._blurCanvas, 0, 0, w, h);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+
+    ctx.restore();
+  }
+
   draw(overrideHands) {
     const ctx = this.ctx;
     if (!ctx || !this.canvas) return;
@@ -161,13 +268,7 @@ export class HandTracker {
     if (!overrideHands && !this.running) return;
 
     if (!overrideHands) {
-      // 镜像显示摄像头画面
-      ctx.save();
-      ctx.translate(w, 0);
-      ctx.scale(-1, 1);
-      ctx.globalAlpha = 0.35;
-      try { ctx.drawImage(this.video, 0, 0, w, h); } catch (e) { /* ignore */ }
-      ctx.restore();
+      this._drawPreview(ctx, w, h);
     }
 
     const hands = overrideHands || (this.result && this.result.landmarks) || [];
@@ -256,6 +357,8 @@ export class GestureEngine {
       .map(([tip, mcp, k]) => dist(0, tip) > dist(0, mcp) * k);
     // 拇指是否张开（OK 手势里拇指要立起来去碰食指）
     const thumbOpen = dist(0, 4) > dist(0, 2) * 1.05 && dist(4, 5) > handScale * 0.55;
+    // 拇指是否"舒展"：指尖离食指根够远（🤟 用）
+    const thumbOut = dist(4, 5) > handScale * 0.85;
     const extended = fingers.filter(Boolean).length;
     const indexOnly = fingers[0] && !fingers[1] && !fingers[2] && !fingers[3];
 
@@ -268,6 +371,7 @@ export class GestureEngine {
       fingers,
       straight,
       thumbOpen,
+      thumbOut,
       indexOnly,
     };
   }
@@ -335,9 +439,11 @@ export class GestureEngine {
       let pose = null;
       if (twoHand) pose = null;          // 双手只用来缩放，不参与形态切换
       else if (this._ok) pose = 'ok';
+      // 🤟 烟花：食指 + 小指伸直、中指/无名指收、拇指舒展（"我爱你"手势）
+      else if (fI && !fM && !fR && fP && m.thumbOut) pose = 'love';
       else if (fI && !fM && !fR && !fP) pose = this.allowWritingPose ? 'one' : null;   // ☝️ 写字（可关）
       else if (fI && fM && !fR && !fP) pose = 'two';      // ✌️ 爱心
-      else if (fI && fM && fR && !fP) pose = 'three';     // 🤟 花环
+      else if (fI && fM && fR && !fP) pose = 'three';     // 三指 花环
       else if (fI && fM && fR && fP) pose = 'four';       // 🖐 星光云
       else if (!fI && !fM && !fR && !fP) pose = 'fist';   // ✊ 圣诞树
 
@@ -358,9 +464,10 @@ export class GestureEngine {
       else if (pose === 'ok') { o.icon = '👌'; o.label = 'OK · 按住看照片，松开返回'; }
       else if (pose === 'one') { o.icon = '☝️'; o.label = '单指 · 写字模式'; }
       else if (pose === 'two') { o.icon = '✌️'; o.label = '双指 · 爱心'; }
-      else if (pose === 'three') { o.icon = '🤟'; o.label = '三指 · 圣诞花环'; }
+      else if (pose === 'three') { o.icon = '💫'; o.label = '三指 · 圣诞花环'; }
+      else if (pose === 'love') { o.icon = '🤟'; o.label = '🤟 放烟花！'; }
       else if (pose === 'four') { o.icon = '🖐'; o.label = '张开 · 星光云'; }
-      else if (pose === 'fist') { o.icon = '✊'; o.label = '握拳 · 圣诞树（张开=放烟花）'; }
+      else if (pose === 'fist') { o.icon = '✊'; o.label = '握拳 · 圣诞树'; }
       else { o.icon = '👋'; o.label = '移动手掌 · 转动圣诞树'; }
 
       // ------- 边沿触发 -------
@@ -467,11 +574,12 @@ const MOCK_BASE = {
 const MOCK_EXT = {
   one:   [true,  false, false, false],   // ☝️ 写字
   two:   [true,  true,  false, false],   // ✌️ 爱心
-  three: [true,  true,  true,  false],   // 🤟 花环
+  three: [true,  true,  true,  false],   // 三指 花环
   four:  [true,  true,  true,  true],    // 🖐 星光云
   open:  [true,  true,  true,  true],
   fist:  [false, false, false, false],   // ✊ 圣诞树
   pinch: [true,  true,  true,  true],    // 🤏 看照片（靠拇指食指距离判定）
+  love:  [true,  false, false, true],    // 🤟 放烟花
 };
 
 export function makeMockHand(kind = 'open', cx = 0.5, cy = 0.76) {

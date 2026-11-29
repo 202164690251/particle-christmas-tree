@@ -379,6 +379,9 @@ export class ChristmasTree {
   // 切换形态：0 树 / 1 星光云 / 2 花环 / 3 爱心
   setRibbonDim(v) { this.ribbonDim = v; }
 
+  getTurns() { return this.ribbonTurns || 2.6; }
+  spiralRadius(u) { return this.radiusAt ? this.radiusAt(u) : 2.45 * (1 - u); }
+
   // 开场生成进度 0..1
   setReveal(v) {
     const r = Math.max(0, Math.min(1.0001, v));

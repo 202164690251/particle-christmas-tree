@@ -2,18 +2,24 @@ import * as THREE from 'three';
 import { mulberry32, TAU } from './utils.js';
 
 const STAR_VERT = /* glsl */ `
-  uniform float uTime, uPixelRatio, uSize, uScale, uReveal;
+  uniform float uTime, uPixelRatio, uSize, uScale, uReveal, uCometPower;
+  uniform vec3 uComet;
   attribute float aSize, aPhase;
   attribute vec3 aColor;
   varying vec3 vColor;
   varying float vA;
   void main() {
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    // 开场彗星经过时：附近的空气粒子被点亮、并朝它轻轻聚拢
+    float cd = distance(position, uComet);
+    float infl = uCometPower * exp(-cd * 0.55);
+    vec3 p = mix(position, uComet, infl * 0.22);
+
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     float tw = 0.55 + 0.45 * sin(uTime * (0.6 + aPhase * 2.4) + aPhase * 12.0);
-    gl_PointSize = clamp(aSize * uSize * uPixelRatio * (uScale / max(-mv.z, 1.0)), 0.6, 9.0);
-    vColor = aColor;
-    vA = (0.25 + 0.75 * tw) * uReveal;
+    gl_PointSize = clamp(aSize * uSize * uPixelRatio * (uScale / max(-mv.z, 1.0)), 0.6, 9.0) * (1.0 + infl * 2.2);
+    vColor = mix(aColor, vec3(1.6, 1.55, 1.25), infl * 0.85);
+    vA = (0.25 + 0.75 * tw) * uReveal * (1.0 + infl * 3.5);
   }
 `;
 
@@ -76,6 +82,8 @@ export class Sky {
       uSize: { value: 1.0 },
       uScale: { value: 55.0 },
       uReveal: { value: 1 },
+      uComet: { value: new THREE.Vector3(0, -99, 0) },
+      uCometPower: { value: 0 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -144,6 +152,8 @@ export class Dust {
       uSize: { value: 1.0 },
       uScale: { value: 34.0 },
       uReveal: { value: 1 },
+      uComet: { value: new THREE.Vector3(0, -99, 0) },
+      uCometPower: { value: 0 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -160,7 +170,7 @@ export class Dust {
     this.amount = 0.6;
   }
 
-  update(dt, { expand = 0, wind = 0, reveal = 1 } = {}) {
+  update(dt, { expand = 0, wind = 0, reveal = 1, comet = null, cometPower = 0 } = {}) {
     this.time += dt;
     this.uniforms.uTime.value = this.time;
     const pos = this.points.geometry.getAttribute('position');
@@ -175,5 +185,9 @@ export class Dust {
     pos.needsUpdate = true;
     this.points.material.uniforms.uSize.value = 0.75 + this.amount * 0.5 + expand * 0.6;
     this.points.material.uniforms.uReveal.value = 0.15 + 0.85 * reveal;
+    if (this.points.material.uniforms.uComet && comet) {
+      this.points.material.uniforms.uComet.value.copy(comet);
+      this.points.material.uniforms.uCometPower.value = cometPower;
+    }
   }
 }

@@ -1,11 +1,11 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
 import { THEMES, THEME_LIST } from './themes.js';
-import { ChristmasTree, TREE } from './tree.js';
+import { ChristmasTree, TREE, radiusAt } from './tree.js';
 import { PhotoManager } from './photos.js';
 import { Ground } from './ground.js';
 import { Sky, Dust } from './sky.js';
@@ -16,6 +16,7 @@ import { setupUI } from './ui.js';
 import { loadImagesFromFiles, cropImages } from './cropper.js';
 import { FORMATIONS } from './formations.js';
 import { openViewer, closeViewer, viewerOpen, viewerNext, viewerPrev, initViewer, updateViewer } from './viewer.js';
+import { createComet } from './comet.js';
 import { setWritingMode, writingActive, feedPen, tickAutoRecognize } from './writing.js';
 
 // 收集运行期错误，便于排查（也可在控制台查看）
@@ -37,6 +38,8 @@ const state = {
   morphK: 1.0,        // 形态过渡速度（1 = 默认）
   writingGesture: false,  // 单指写字手势（默认关闭，防误触）
   showCam: true,          // 摄像头小窗是否显示（独立于 H）
+  beautyOn: true,         // 摄像头美颜
+  beauty: 0.55,           // 美颜强度 0..1
   introEnabled: true,     // 开场生成动画
   reveal: 1,              // 当前生成进度 0..1
   photoMode: 'frames',
@@ -116,6 +119,13 @@ const fireworks = new Fireworks(scene);
 
 // 3D 照片卡
 initViewer({ scene, camera, pixelRatio: Math.min(window.devicePixelRatio || 1, 2) });
+
+// 开场彗星（沿螺旋缎带飞行）
+const comet = createComet(scene, {
+  H: TREE.H,
+  radiusAt,
+  turns: () => tree.getTurns(),
+});
 
 // ---------- 后处理 ----------
 const composer = new EffectComposer(renderer);
@@ -210,16 +220,13 @@ gestures.onOkEnd = () => {
 };
 
 // 手指数量 → 粒子形态：☝️写字 / ✌️爱心 / 🤟花环 / 🖐星光云 / ✊圣诞树
-let lastFistAt = 0;
 let lastBurstAt = 0;
 gestures.onPose = (pose) => {
   const now = performance.now();
 
-  // ✊ 握拳 → 🖐 张开（0.9 秒内）= 放烟花
-  if (pose === 'fist') lastFistAt = now;
-  if (pose === 'four' && lastFistAt && now - lastFistAt < 900 && now - lastBurstAt > 1200) {
+  // 🤟 食指+小指伸出、中指/无名指收起 = 放烟花
+  if (pose === 'love' && now - lastBurstAt > 1000) {
     lastBurstAt = now;
-    lastFistAt = 0;
     burstMagic(0.9);
   }
 
@@ -443,13 +450,26 @@ const ui = setupUI({
   onCamToggle: () => {
     state.showCam = !state.showCam;
     ui.setCamVisible(state.showCam);
+ui.setBeautyLabel(state.beautyOn);
+handTracker.beauty = { on: state.beautyOn, strength: state.beauty };
     toast(state.showCam ? '摄像头小窗：显示' : '摄像头小窗：隐藏（按 C 也可切换）', 1600);
+  },
+  onBeautyToggle: () => {
+    state.beautyOn = !state.beautyOn;
+    handTracker.beauty.on = state.beautyOn;
+    ui.setBeautyLabel(state.beautyOn);
+    toast(state.beautyOn ? '美颜：开（可调强度）' : '美颜：关 · 原相机直出', 1600);
+  },
+  onBeauty: (v) => {
+    state.beauty = v;
+    handTracker.beauty.strength = v;
+    if (v > 0 && !state.beautyOn) { state.beautyOn = true; handTracker.beauty.on = true; ui.setBeautyLabel(true); }
   },
   onIntroToggle: () => {
     state.introEnabled = !state.introEnabled;
     ui.setIntroLabel(state.introEnabled);
     if (state.introEnabled) playIntro(2.2);
-    else { intro.active = false; applyReveal(1); }
+    else { intro.active = false; applyReveal(1); comet.reset(); }
     toast(state.introEnabled ? '开场动画：开' : '开场动画：关', 1500);
   },
   onWritingGesture: (on) => {
@@ -532,6 +552,8 @@ initHudDrag();
 
 ui.syncFromState();
 ui.setCamVisible(state.showCam);
+ui.setBeautyLabel(state.beautyOn);
+handTracker.beauty = { on: state.beautyOn, strength: state.beauty };
 ui.setIntroLabel(state.introEnabled);
 photos.onChange = (n) => { ui.setPhotoCount(n); ui.refreshTray(); };
 ui.setPhotoCount(photos.used);
@@ -799,6 +821,7 @@ function animate() {
     reveal = 1 - Math.pow(1 - k, 3);            // easeOutCubic
     if (k >= 1) intro.active = false;
     applyReveal(reveal);
+    comet.setProgress(reveal);
     // 开场时镜头轻轻推近
     if (!gestureZoom) orbit.radius = DEFAULT_RADIUS * (1 + 0.16 * (1 - reveal));
   } else if (state.reveal < 1) {
@@ -817,10 +840,16 @@ function animate() {
     spinSpeed: state.spin,
     brightness: state.treeBright + expand * 0.1,
   });
+  comet.update(dt);
+
   photos.update(dt, { expand, morph: tree.morph, reveal });
   ground.update(dt, { expand, reveal });
   sky.update(dt);
-  dust.update(dt, { expand, wind: g.wind, reveal });
+  dust.update(dt, {
+    expand, wind: g.wind, reveal,
+    comet: comet.group.visible ? comet.group.position : null,
+    cometPower: intro.active ? 1 : 0,
+  });
   fireworks.update(dt);
   updateViewer(dt);
 
@@ -874,6 +903,7 @@ window.__app = {
   state, tree, photos, scene, camera, renderer, applyTheme, explode,
   bloomPass, gradePass, orbit, ground, dust, setMockGesture, gestures, handTracker, openPhotoViewer, setFormation,
   playIntro: (d) => playIntro(d),
+  comet,
   stateIntro: intro,
   setMockTwo: (pair) => { state.mockTwo = pair; state.mockGesture = pair && pair.length ? 'two-hands' : null; ui.setHandOn(!!pair); },
   setGreeting: (t) => ui.setGreeting(t),

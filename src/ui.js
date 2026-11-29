@@ -37,6 +37,7 @@ export function setupUI(cfg) {
     ['spin', 's-spin', 'v-spin', cfg.onSpin, (v) => v.toFixed(2)],
     ['sens', 's-sens', 'v-sens', cfg.onSens, (v) => v.toFixed(1)],
     ['morph', 's-morph', 'v-morph', cfg.onMorphK, (v) => v.toFixed(2)],
+    ['beauty', 's-beauty', 'v-beauty', cfg.onBeauty, (v) => v.toFixed(2)],
   ];
   const handlers = {};
   sliders.forEach(([key, sid, vid, fn, fmt]) => {
@@ -127,6 +128,7 @@ export function setupUI(cfg) {
 
   // ---- 摄像头小窗 / 开场动画 ----
   $('btn-cam').addEventListener('click', () => cfg.onCamToggle());
+  $('btn-beauty').addEventListener('click', () => cfg.onBeautyToggle());
   $('btn-intro').addEventListener('click', () => cfg.onIntroToggle());
 
   // ---- 手写祝福语 ----
@@ -274,6 +276,13 @@ export function setupUI(cfg) {
     return camVisible;
   }
   function camVisibleState() { return camVisible; }
+  function setBeautyLabel(on) {
+    const b = $('btn-beauty');
+    if (b) {
+      b.textContent = '✨ 美颜：' + (on ? '开' : '关');
+      b.classList.toggle('on', !!on);
+    }
+  }
   function setIntroLabel(on) {
     const b = $('btn-intro');
     if (b) {
@@ -345,5 +354,5 @@ export function setupUI(cfg) {
     toastMsg._t = setTimeout(() => el.classList.remove('show'), 2000);
   }
 
-  return { tick, updateGestureHUD, setHandOn, setCamVisible, camVisibleState, setIntroLabel, syncFromState, setPhotoCount, setGreeting, reveal, toastMsg, setFormation, refreshTray };
+  return { tick, updateGestureHUD, setHandOn, setCamVisible, camVisibleState, setBeautyLabel, setIntroLabel, syncFromState, setPhotoCount, setGreeting, reveal, toastMsg, setFormation, refreshTray };
 }
