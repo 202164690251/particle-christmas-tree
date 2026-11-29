@@ -210,7 +210,19 @@ gestures.onOkEnd = () => {
 };
 
 // 手指数量 → 粒子形态：☝️写字 / ✌️爱心 / 🤟花环 / 🖐星光云 / ✊圣诞树
+let lastFistAt = 0;
+let lastBurstAt = 0;
 gestures.onPose = (pose) => {
+  const now = performance.now();
+
+  // ✊ 握拳 → 🖐 张开（0.9 秒内）= 放烟花
+  if (pose === 'fist') lastFistAt = now;
+  if (pose === 'four' && lastFistAt && now - lastFistAt < 900 && now - lastBurstAt > 1200) {
+    lastBurstAt = now;
+    lastFistAt = 0;
+    burstMagic(0.9);
+  }
+
   // 单指：进入写字模式（优先于形态切换）
   if (pose === 'one') {
     if (!writingActive()) {
@@ -250,6 +262,19 @@ function setMockGesture(kind) {
     toast('模拟手势：' + label, 1600);
   } else {
     toast('已关闭模拟手势', 1200);
+  }
+}
+
+// ---------- 烟花 / 魔法爆发 ----------
+function burstMagic(strength = 0.85, at = null) {
+  explode(strength);
+  const colors = theme.firework;
+  const n = 1;
+  for (let i = 0; i < n; i++) {
+    const pos = at
+      ? at.clone()
+      : new THREE.Vector3((Math.random() - 0.5) * 5, 3.4 + Math.random() * 3.2, (Math.random() - 0.5) * 3);
+    fireworks.spawn(pos, colors, 170, 1.0);
   }
 }
 
@@ -313,8 +338,7 @@ canvas.addEventListener('pointerup', (e) => {
     return;
   }
   if (moved < 8 && dt < 420) {
-    // 单击：星爆
-    explode(0.7);
+    // 单击：在指针位置放一发烟花
     const ndc = new THREE.Vector3(
       (e.clientX / window.innerWidth) * 2 - 1,
       -(e.clientY / window.innerHeight) * 2 + 1,
@@ -323,7 +347,7 @@ canvas.addEventListener('pointerup', (e) => {
     ndc.unproject(camera);
     const dir = ndc.sub(camera.position).normalize();
     const pt = camera.position.clone().add(dir.multiplyScalar(12));
-    fireworks.spawn(pt, theme.firework, 220, 1.1);
+    burstMagic(0.75, pt);
   }
 });
 
@@ -404,6 +428,18 @@ const ui = setupUI({
   onSens: (v) => { state.sens = v; gestures.setRotationSensitivity(v); },
   onMorphK: (v) => { state.morphK = v; tree.setMorphSpeedK(v); },
   onFormation: (i) => setFormation(i),
+  onResetParams: (d) => {
+    state.density = d.density; tree.setDensity(d.density);
+    state.turns = d.turns; tree.setRibbonTurns(d.turns); photos.setTurns(d.turns);
+    state.sizeScale = d.size; tree.uniforms.uSize.value = d.size;
+    state.bloom = d.bloom; bloomPass.strength = d.bloom;
+    state.hue = d.hue; tree.uniforms.uHue.value = d.hue * Math.PI * 2;
+    state.dust = d.dust; dust.amount = d.dust;
+    state.spin = d.spin;
+    state.sens = d.sens; gestures.setRotationSensitivity(d.sens);
+    state.morphK = d.morph; tree.setMorphSpeedK(d.morph);
+    toast('已恢复推荐参数', 1600);
+  },
   onCamToggle: () => {
     state.showCam = !state.showCam;
     ui.setCamVisible(state.showCam);

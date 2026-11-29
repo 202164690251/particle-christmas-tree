@@ -360,7 +360,7 @@ export class GestureEngine {
       else if (pose === 'two') { o.icon = '✌️'; o.label = '双指 · 爱心'; }
       else if (pose === 'three') { o.icon = '🤟'; o.label = '三指 · 圣诞花环'; }
       else if (pose === 'four') { o.icon = '🖐'; o.label = '张开 · 星光云'; }
-      else if (pose === 'fist') { o.icon = '✊'; o.label = '握拳 · 圣诞树'; }
+      else if (pose === 'fist') { o.icon = '✊'; o.label = '握拳 · 圣诞树（张开=放烟花）'; }
       else { o.icon = '👋'; o.label = '移动手掌 · 转动圣诞树'; }
 
       // ------- 边沿触发 -------

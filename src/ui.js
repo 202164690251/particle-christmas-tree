@@ -20,6 +20,12 @@ export function setupUI(cfg) {
     presetBox.appendChild(b);
   });
 
+  // ---- 滑块的推荐默认值（刻度 + 吸附） ----
+  const DEFAULTS = {
+    density: 48000, turns: 2.6, size: 1.0, bloom: 0.45,
+    hue: 0, dust: 0.6, spin: 0.25, sens: 1.2, morph: 1.0,
+  };
+
   // ---- 滑块 ----
   const sliders = [
     ['density', 's-density', 'v-density', cfg.onDensity, (v) => v],
@@ -36,12 +42,58 @@ export function setupUI(cfg) {
   sliders.forEach(([key, sid, vid, fn, fmt]) => {
     const input = $(sid), label = $(vid);
     handlers[key] = { input, label, fmt };
+
+    // 在滑轨上画一个"推荐值"刻度
+    const def = DEFAULTS[key];
+    if (def !== undefined) {
+      const min = parseFloat(input.min), max = parseFloat(input.max);
+      const pct = ((def - min) / (max - min)) * 100;
+      const wrap = document.createElement('div');
+      wrap.className = 'slider-track';
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      const tick = document.createElement('i');
+      tick.className = 'slider-tick';
+      tick.style.left = pct + '%';
+      tick.title = '推荐值 ' + fmt(def);
+      wrap.appendChild(tick);
+      handlers[key].tick = tick;
+      handlers[key].def = def;
+    }
+
     input.addEventListener('input', () => {
-      const v = parseFloat(input.value);
+      let v = parseFloat(input.value);
+      const min = parseFloat(input.min), max = parseFloat(input.max);
+      const d = handlers[key].def;
+      // 拖到推荐值附近自动吸附
+      if (d !== undefined && Math.abs(v - d) <= (max - min) * 0.025) {
+        v = d;
+        if (parseFloat(input.value) !== d) input.value = d;
+        label.classList.add('snapped');
+        clearTimeout(handlers[key].snapTimer);
+        handlers[key].snapTimer = setTimeout(() => label.classList.remove('snapped'), 700);
+      }
       label.textContent = fmt(v);
       fn(v);
     });
   });
+
+  // 一键回到推荐值
+  const resetBtn = document.getElementById('btn-reset-params');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      Object.entries(DEFAULTS).forEach(([key, def]) => {
+        const h = handlers[key];
+        if (!h) return;
+        h.input.value = def;
+        h.label.textContent = h.fmt(def);
+        h.label.classList.add('snapped');
+        clearTimeout(h.snapTimer);
+        h.snapTimer = setTimeout(() => h.label.classList.remove('snapped'), 700);
+      });
+      cfg.onResetParams && cfg.onResetParams(DEFAULTS);
+    });
+  }
 
   // ---- 粒子形态 ----
   const formBox = $('form-mode');

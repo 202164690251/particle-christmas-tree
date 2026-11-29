@@ -872,3 +872,27 @@ button.mini.primary { background: rgba(255,255,255,.16); border-color: rgba(255,
   text-align: center;
   letter-spacing: .04em;
 }
+
+/* ---------------- 滑条：推荐值刻度 + 吸附高亮 ---------------- */
+.slider-track {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.slider-track input[type='range'] { width: 100%; }
+.slider-tick {
+  position: absolute;
+  top: 0;
+  width: 3px;
+  height: 5px;
+  margin-left: -1.5px;
+  border-radius: 0 0 2px 2px;
+  background: rgba(255, 214, 140, .85);
+  box-shadow: 0 1px 6px rgba(255, 214, 140, .55);
+  pointer-events: none;
+  transition: background .2s var(--ease), box-shadow .2s var(--ease);
+}
+.slider b.snapped { color: #ffd68c; text-shadow: 0 0 10px rgba(255, 214, 140, .7); }
+.slider:hover .slider-tick { background: rgba(255, 226, 170, .9); }
