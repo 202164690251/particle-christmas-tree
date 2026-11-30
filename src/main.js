@@ -5,7 +5,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
 import { THEMES, THEME_LIST } from './themes.js';
-import { ChristmasTree, TREE, radiusAt } from './tree.js';
+import { ChristmasTree, TREE, radiusAt, makeGlowTexture } from './tree.js';
 import { PhotoManager } from './photos.js';
 import { Ground } from './ground.js';
 import { Sky, Dust } from './sky.js';
@@ -245,7 +245,12 @@ gestures.onPose = (pose) => {
 
   if (pose === 'two') setFormation(3, true);        // ✌️ 比心 → 爱心
   else if (pose === 'three') setFormation(2, true); // 🤟 → 花环
-  else if (pose === 'four') setFormation(1, true);  // 🖐 → 星光云
+  else if (pose === 'four') {
+    // 🖐 星光云 + 快速自转 + 爆开特效
+    setFormation(1, true);
+    kickSpin(5.2, 2.8);
+    burstSpectacle(0.95);
+  }
   else if (pose === 'fist') setFormation(0, true);  // ✊ → 圣诞树
 };
 
@@ -376,6 +381,80 @@ canvas.addEventListener('touchmove', (e) => {
   }
 }, { passive: true });
 canvas.addEventListener('touchend', () => { pinchDist = 0; });
+
+// ---------- 爆发特效：冲击波 + 闪光 + 快速自转 ----------
+const shockMat = new THREE.MeshBasicMaterial({
+  color: 0xfff2d2, transparent: true, opacity: 0,
+  blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  depthWrite: false, depthTest: false,
+});
+const shock = new THREE.Mesh(new THREE.RingGeometry(0.88, 1.0, 96), shockMat);
+shock.rotation.x = -Math.PI / 2;
+shock.position.y = 0.05;
+shock.visible = false;
+shock.renderOrder = 5;
+scene.add(shock);
+
+// 第二圈：稍晚出发、扩得更快，叠出层次
+const shockMat2 = shockMat.clone();
+shockMat2.color = new THREE.Color(0xa8e8ff);
+const shock2 = new THREE.Mesh(shock.geometry, shockMat2);
+shock2.rotation.x = -Math.PI / 2;
+shock2.position.y = 0.05;
+shock2.visible = false;
+shock2.renderOrder = 5;
+scene.add(shock2);
+
+let shockT = 0;
+let shock2T = -1;
+let bloomPulse = 0;
+
+// 正对镜头的爆闪（贴地冲击波在浅角度看不清，用一层爆闪补足）
+const flashMat = new THREE.SpriteMaterial({
+  map: makeGlowTexture(256),
+  transparent: true, opacity: 0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false, depthTest: false,
+});
+const flash = new THREE.Sprite(flashMat);
+flash.position.set(0, 2.4, 0);
+flash.scale.setScalar(0.1);
+flash.visible = false;
+flash.renderOrder = 6;
+scene.add(flash);
+let flashT = -1;
+const SHOCK_DUR = 1.6;
+
+// 快速自转（会自然减速停下）
+const spinBoost = { t: 0, dur: 0, speed: 0 };
+function kickSpin(speed = 5.2, dur = 2.8) {
+  spinBoost.t = 0;
+  spinBoost.speed = speed;
+  spinBoost.dur = dur;
+}
+
+// 一次"炸开"的全套特效
+function burstSpectacle(strength = 1) {
+  explode(strength);
+  shockT = 0.0001;
+  shock.visible = true;
+  shock2T = -0.16;                 // 延迟 0.16s 出发
+  shock2.visible = true;
+  flashT = 0.0001;
+  flash.visible = true;
+  bloomPulse = 1;
+  // 四向烟花，把爆点铺满一圈
+  const cols = theme.firework;
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.random() * 0.4;
+    const pos = new THREE.Vector3(
+      Math.cos(a) * (2.6 + Math.random() * 1.6),
+      1.8 + Math.random() * 3.6,
+      Math.sin(a) * (2.6 + Math.random() * 1.6),
+    );
+    fireworks.spawn(pos, cols, 150, 1.0);
+  }
+}
 
 // ---------- 开场生成动画 ----------
 const intro = { active: false, t: 0, dur: 2.6 };
@@ -784,6 +863,14 @@ function animate() {
     }
   }
 
+  // 爆开后的快速自转：放在外面，手一离开也能转完（越到后面越慢，自然停下）
+  if (spinBoost.dur > 0) {
+    spinBoost.t += dt;
+    const k = Math.max(0, 1 - spinBoost.t / spinBoost.dur);
+    orbit.theta += spinBoost.speed * k * k * dt;
+    if (k <= 0) spinBoost.dur = 0;
+  }
+
   // 双手缩放：放在手势分支外面，手一离开也能把镜头拉回默认
   if (gestureLive && g.twoHand) {
     const target = lerp(16.6, 7.8, clamp(g.span, 0, 1));
@@ -855,7 +942,36 @@ function animate() {
 
   gradePass.uniforms.uTime.value = elapsed;
   gradePass.uniforms.uExposure.value = theme.exposure * state.exposure * (1 + expand * 0.12);
-  bloomPass.strength = state.bloom + expand * 0.45;
+  // 冲击波扩散（两圈）
+  if (shockT > 0) {
+    shockT += dt;
+    const k = Math.min(1, shockT / SHOCK_DUR);
+    shock.scale.setScalar(1 + k * 9.5);
+    shockMat.opacity = (1 - k) * (1 - k) * 1.15;
+    if (k >= 1) { shock.visible = false; shockT = 0; }
+  }
+  if (shock2T !== -1) {
+    shock2T += dt;
+    if (shock2T > 0) {
+      const k = Math.min(1, shock2T / (SHOCK_DUR * 0.72));
+      shock2.scale.setScalar(1 + k * 12);
+      shockMat2.opacity = (1 - k) * (1 - k) * 0.7;
+      if (k >= 1) { shock2.visible = false; shock2T = -1; }
+    }
+  }
+  // 爆闪：0~0.55s 迅速涨大再收掉
+  if (flashT >= 0) {
+    flashT += dt;
+    const k = Math.min(1, flashT / 0.55);
+    const rise = Math.min(1, flashT / 0.08);          // 8% 时间冲到最亮
+    flash.scale.setScalar(2.0 + k * 9);
+    flashMat.opacity = rise * (1 - k) * (1 - k) * 1.0;
+    if (k >= 1) { flash.visible = false; flashT = -1; }
+  }
+
+  if (bloomPulse > 0) bloomPulse = Math.max(0, bloomPulse - dt * 1.5);
+
+  bloomPass.strength = state.bloom + expand * 0.45 + bloomPulse * 0.85;
   bloomPass.threshold = state.bloomThreshold;
   bloomPass.radius = state.bloomRadius;
 
@@ -903,6 +1019,8 @@ window.__app = {
   state, tree, photos, scene, camera, renderer, applyTheme, explode,
   bloomPass, gradePass, orbit, ground, dust, setMockGesture, gestures, handTracker, openPhotoViewer, setFormation,
   playIntro: (d) => playIntro(d),
+  burstSpectacle: (s) => burstSpectacle(s),
+  kickSpin: (v, d) => kickSpin(v, d),
   comet,
   stateIntro: intro,
   setMockTwo: (pair) => { state.mockTwo = pair; state.mockGesture = pair && pair.length ? 'two-hands' : null; ui.setHandOn(!!pair); },

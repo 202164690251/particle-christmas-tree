@@ -393,7 +393,8 @@ export class GestureEngine {
       tOpen = smoothstep(0.55, 0.999, m.openness);
       tFist = m.extended === 0 ? 1 : 0;
       indexOnly = !!m.indexOnly && tPinch < 0.5;
-      tSuck = tFist * 0.85;
+      // 握拳不再做"收紧"效果（收起来的树不好看），保留字段但恒为 0
+      tSuck = 0;
 
       // 手掌横向移动 → 转动
       if (this.prevPalm) {
