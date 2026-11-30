@@ -150,7 +150,11 @@ const RIBBON_FRAG = /* glsl */ `
   varying vec2 vUv;
 
   void main() {
-    if (vUv.x > uReveal + 0.012) discard;          // 跟着树的生成进度长出来
+    if (vUv.x > uReveal + 0.004) discard;          // 跟着树的生成进度长出来
+    // 头部 16% 内渐显（硬切会让整条看着"一下冒出来"）
+    float tip = 1.0 - smoothstep(uReveal - 0.16, uReveal + 0.004, vUv.x);
+    // 整体也随进度提亮，开场前段更暗
+    float ramp = 0.08 + 0.92 * smoothstep(0.0, 0.42, uReveal);
     float front = smoothstep(uReveal - 0.06, uReveal, vUv.x);
 
     // 横向柔化 + 两侧高光边，像一条发着光的绸带
@@ -165,7 +169,7 @@ const RIBBON_FRAG = /* glsl */ `
 
     vec3 col = uColor * uBright * (0.14 + 2.2 * pulse + 0.7 * edgeLine) * stripes * folds;
     col += uColor * front * 2.2;
-    float a = uOpacity * edge * (0.40 + 1.35 * pulse + 0.5 * edgeLine + front * 0.6);
+    float a = uOpacity * edge * (0.40 + 1.35 * pulse + 0.5 * edgeLine + front * 0.6) * tip * ramp;
     if (a < 0.004) discard;
     gl_FragColor = vec4(col, a);
   }

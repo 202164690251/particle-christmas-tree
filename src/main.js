@@ -934,7 +934,7 @@ function animate() {
   sky.update(dt);
   dust.update(dt, {
     expand, wind: g.wind, reveal,
-    comet: comet.group.visible ? comet.group.position : null,
+    comet: comet.group.visible ? comet.head : null,
     cometPower: intro.active ? 1 : 0,
   });
   fireworks.update(dt);

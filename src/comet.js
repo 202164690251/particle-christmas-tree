@@ -70,7 +70,7 @@ const SPARK_FRAG = /* glsl */ `
   void main() {
     vec2 q = gl_PointCoord - 0.5;
     float d = length(q);
-    float a = pow(smoothstep(0.5, 0.02, d), 2.2) * vA;
+    float a = pow(smoothstep(0.5, 0.02, d), 2.2) * pow(vA, 1.7);
     if (a < 0.01) discard;
     vec3 col = mix(vec3(1.7, 1.65, 1.4), vec3(1.4, 1.8, 1.6), vSeed);
     gl_FragColor = vec4(col * (0.7 + 0.9 * vA), a);
@@ -140,7 +140,8 @@ export function createComet(scene, opts) {
   let emitAcc = 0;
   let active = false;
   let fade = 0;          // 收尾淡出 1 → 0
-  const head = new THREE.Vector3();
+  const head = new THREE.Vector3();   // 彗星头当前的世界坐标（供外部读取）
+  const headU = { v: 0 };
 
   function spiralPoint(u, out) {
     const r = (radiusAt ? radiusAt(u) : opts.R * (1 - u)) + 0.34;
@@ -152,7 +153,7 @@ export function createComet(scene, opts) {
   const _b = new THREE.Vector3();
 
   function emit(n) {
-    const u = Math.max(0, Math.min(1, head.userDataU ?? 0));
+    const u = Math.max(0, Math.min(1, headU.v || 0));
     for (let k = 0; k < n; k++) {
       const i = cursor;
       cursor = (cursor + 1) % N;
@@ -168,12 +169,12 @@ export function createComet(scene, opts) {
       spiralPoint(Math.max(0, uu - 0.02), _b);
       const back = _b.clone().sub(_a).normalize();
       const out = new THREE.Vector3(_a.x, 0, _a.z).normalize();
-      const sp = 1.2 + Math.random() * 2.2;
+      const sp = 0.9 + Math.random() * 1.5;
       vel[i * 3] = back.x * sp + out.x * 0.35 * Math.random() + (Math.random() - 0.5) * 0.5;
-      vel[i * 3 + 1] = back.y * sp * 0.35 + 0.12 + Math.random() * 0.35;
+      vel[i * 3 + 1] = back.y * sp * 0.35 + 0.08 + Math.random() * 0.22;
       vel[i * 3 + 2] = back.z * sp + out.z * 0.35 * Math.random() + (Math.random() - 0.5) * 0.5;
 
-      maxLife[i] = 0.7 + Math.random() * 1.3;
+      maxLife[i] = 0.35 + Math.random() * 0.55;
       life[i] = 1;
       seed[i] = Math.random();
     }
@@ -185,10 +186,13 @@ export function createComet(scene, opts) {
   function setProgress(u) {
     active = true;
     fade = Math.min(1, fade + 0.15);
-    const p = spiralPoint(Math.max(0, Math.min(1, u)), new THREE.Vector3());
-    p.userDataU = u;
-    group.position.copy(p);
-    head.userDataU = u;
+    const uu = Math.max(0, Math.min(1, u));
+    spiralPoint(uu, head);          // 世界坐标
+    headU.v = uu;
+    // 精灵跟着走；Group 固定在原点，火花坐标因此不用额外补偿
+    core.position.copy(head);
+    glow.position.copy(head);
+    flare.position.copy(head);
     group.visible = true;
 
     // 越到顶部越亮一点
@@ -231,7 +235,7 @@ export function createComet(scene, opts) {
       const interval = 1 / 120;
       while (emitAcc > interval) {
         emitAcc -= interval;
-        emit(3);
+        emit(2);
       }
     }
 
@@ -253,5 +257,5 @@ export function createComet(scene, opts) {
     fade = 0;
   }
 
-  return { group, setProgress, update, reset, emit };
+  return { group, head, setProgress, update, reset, emit };
 }
